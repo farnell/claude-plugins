@@ -4,26 +4,28 @@ Ralph grinds a feature/roadmap markdown file into **merged PRs, one per task**. 
 through stages, and each stage is a **fresh agent in its own worktree**:
 
 ```
-code, lane full:  red → implement → check → review → merge
+code, lane full:  red → implement → review → merge
 code, lane light:       implement → review → merge                   (= size:"small")
 docs / measure:         implement → [blind-check] → review → merge   (verify:"manual" parks for you)
 lane human (gate): you do it; Ralph ticks it from its done_when evidence (lib/tick-gates.ts)
 ```
 
 Ralph triages every task into a lane itself when it derives the ledger: `full` for money, auth,
-data writes, migrations, time zones and security; `light` for UI, copy, wiring and removals; and
+data writes, data-moving migrations, time zones and security; `light` for UI, copy, wiring,
+removals and schema-only migrations (add/drop a column or index, no data rewritten); and
 it sweeps light work into as few PRs as the gates allow. A tiny doc becomes one PR.
 
 - **red** (Opus) writes the acceptance as real failing tests and opens a draft PR.
 - **implement** (Opus, or the task's `Model:`) makes them pass and ticks the ledger *in the PR*.
-- **check** (Sonnet) re-verifies the *pushed* head from scratch: sha match, merge of main,
-  migration-number collisions, typecheck + red tests + `verify`, no weakened assertions.
-- **review** (Opus) reviews the diff against the task, its issue and CLAUDE.md.
+- **review** (Opus) first re-verifies the *pushed* head from scratch (sha match, merge of main,
+  migration-number collisions, typecheck + red tests + `verify`, no weakened assertions), then
+  reviews the diff against the task, its issue and CLAUDE.md. (Until 1.5.0 a separate Sonnet
+  check stage did the re-verify; review re-ran it anyway, so it went.)
 - **merge** is a script first (`lib/merge.ts`): the repo's merge guard, catch up with main, the
   merge gate (through the repo's lock, if it has one), the PR's CI if the repo gates on it, then
   squash-merge. A Sonnet agent runs only when the script hands a PR back.
 
-A failed check or a `changes` review goes back to implement; the 3rd of either parks the task as
+A failed merge gate or a `changes` review goes back to implement; the 3rd of either parks the task as
 `blocked`. Named after the "Ralph Wiggum" technique: the loop is dumb and deterministic, the
 intelligence is per stage.
 

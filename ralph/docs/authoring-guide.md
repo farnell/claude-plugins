@@ -32,7 +32,7 @@ Every runnable task declares a `Kind:`. It decides the stages the task goes thro
 
 | `kind` | Stages | `verify` allowed |
 |---|---|---|
-| `code` | lane `full`: red → implement → check → review → merge; lane `light`: implement → review → merge (§Lanes) | `gate` or a test command. **Never `manual`**: code is proven by its red tests; split anything judged by eye or measured on a live box into a `measure` task |
+| `code` | lane `full`: red → implement → review → merge; lane `light`: implement → review → merge (§Lanes) | `gate` or a test command. **Never `manual`**: code is proven by its red tests; split anything judged by eye or measured on a live box into a `measure` task |
 | `docs` | implement → review (which also does the check) → merge | an artifact check command, or `manual`. **Never `gate`**: tsc + tests prove nothing about prose |
 | `measure` | implement (run read-only measurements, record the numbers) → [blind-check] → review (which also does the check) → (manual: Matt merges) | a check command, or `manual` |
 | `decision` | none: Matt decides | must be `HUMAN-GATED` |
@@ -47,8 +47,8 @@ Ralph's call. (An old `Size: small` line reads as `Lane: light`.)
 
 | Lane | Stages | For |
 |---|---|---|
-| `full` | red → implement → check → review → merge | money, credits, billing, pricing; auth, sessions, tokens, permissions; data writes and every migration; time / date / timezone logic; core decision logic or a TS↔SQL twin; a new shared source of truth; security; whatever the repo's addendum lists as never-light |
-| `light` | implement → review → merge (= `size: "small"`) | UI markup, copy, layout, styling; wiring an existing endpoint or component; removals; a11y attributes; guard tests; CLI flags, scripts, env overrides; a route that only reads an existing table |
+| `full` | red → implement → review → merge | money, credits, billing, pricing; auth, sessions, tokens, permissions; data writes and every migration that moves or rewrites data; time / date / timezone logic; core decision logic or a TS↔SQL twin; a new shared source of truth; security; whatever the repo's addendum lists as never-light |
+| `light` | implement → review → merge (= `size: "small"`) | UI markup, copy, layout, styling; wiring an existing endpoint or component; removals; a11y attributes; guard tests; CLI flags, scripts, env overrides; a route that only reads an existing table; a schema-only migration (adds or drops a column or index, rewrites no data; its `lane_reason` says `schema-only`) |
 | `human` | none: Matt's step | every gate and decision |
 
 Each skipped stage is a fresh agent that starts with ~40k tokens of fixed context, so light
@@ -60,7 +60,13 @@ the full lane for it.
 The validator: an unknown lane; `human` on a non-gate or a gate in another lane; `full` on a
 non-code task; `full` + `size: "small"` or `light` + `size: "standard"` (the lane sets the size;
 don't write both); `light` on a task that adds a migration (a migrations / drizzle / `.sql` path
-in `files`, or "migration" in the title). It warns when a light task's wording looks like full
+in `files`, or "migration" in the title) unless its `lane_reason` says `schema-only`.
+
+**Why a schema-only migration may be light (1.5.0).** The risk in a migration is applying it, and
+that is always a human gate or the repo's merge guard, never the code stage. A column drop's red
+tests only prove the column is gone; measured on the first one (2026-11-30), the full lane spent
+~10 of 24 minutes on red + check for ~25 lines of code. A migration that backfills, rewrites or
+moves data still takes the full lane. It warns when a light task's wording looks like full
 territory (credits, auth, timezone, …), when a lane has no `lane_reason`, and when light tasks
 could ship as fewer PRs (§Batch by default). `size: "small"` stays valid on old ledgers, only on
 code tasks.
@@ -180,7 +186,8 @@ the doc"). Use `"manual"` only when the task is genuinely a judgment call — an
 What a merged migration does differs by repo (applied to a staging DB by CI, or written now and
 applied later by a human gate), and so does how a task waits on another repo. **The repo's
 addendum** (`addendum` in `.claude/ralph.json`) says how to author for both. The general rule:
-put a schema change + its migration in its **own small task**, so if it parks only that PR does;
+put a schema change + its migration in its **own task** (light with a `schema-only` lane_reason
+when it rewrites no data, else full), so if it parks only that PR does;
 and make another repo's change a human gate whose `done_when` names that repo's PR with `"repo"`
 (`{"type": "prod-includes", "pr": 1601, "repo": "owner/other"}`, or `pr-merged` / `issue-closed`
 with the same `repo`). Ralph never edits another repo.
@@ -317,7 +324,8 @@ preflight. Two tiers:
 - `size` that is not `small | standard`, or `small` on a task that is not `code`;
 - a lane problem: an unknown `lane`; no `lane` on a runnable code task in a `ledgerVersion` ≥ 3
   ledger; `human` on a non-gate or a gate in another lane; `full` on a non-code task; `full` +
-  `size: "small"`; `light` + `size: "standard"`; `light` on a task that adds a migration;
+  `size: "small"`; `light` + `size: "standard"`; `light` on a task that adds a migration without
+  `schema-only` in its `lane_reason`;
 - a malformed `files` (not an array of strings) or a non-string `unbatched`;
 - an **unbatched same-file pair**: two runnable `code` tasks, at least one `small`, sharing a path
   in `files`, one depending on the other (directly or transitively, not through a gate), and

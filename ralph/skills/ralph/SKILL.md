@@ -3,7 +3,7 @@ name: ralph
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/lib/*" *)
   - Workflow(ralph:ralph-loop)
-description: Grind ANY feature/roadmap markdown file to completion as a PR pipeline — per task, red tests → implement → check → Opus review → merge, each stage a fresh agent in its own worktree, with all state on GitHub so any session can resume. Use when the user runs `/ralph <feature.md>` or asks to "Ralph", auto-grind, or work through a roadmap/plan/task doc to done. Derives a machine ledger from the doc, tags kinds and human gates, lands it on main, then drives the deterministic ralph-loop Workflow.
+description: Grind ANY feature/roadmap markdown file to completion as a PR pipeline — per task, red tests → implement → Opus review → merge, each stage a fresh agent in its own worktree, with all state on GitHub so any session can resume. Use when the user runs `/ralph <feature.md>` or asks to "Ralph", auto-grind, or work through a roadmap/plan/task doc to done. Derives a machine ledger from the doc, tags kinds and human gates, lands it on main, then drives the deterministic ralph-loop Workflow.
 ---
 
 # Ralph — the PR pipeline grinder
@@ -11,14 +11,14 @@ description: Grind ANY feature/roadmap markdown file to completion as a PR pipel
 `/ralph <feature.md> [flags]` turns a feature doc into merged PRs. Per task:
 
 ```
-lane full  (code):  red → implement → check → review → merge
+lane full  (code):  red → implement → review → merge
 lane light (code):        implement → review → merge                   (= size:"small")
 docs / measure:           implement → [blind-check] → review → merge   (verify:"manual" parks for Matt)
 lane human (gate):  Matt does it; Ralph ticks it itself once its done_when evidence exists
 ```
 
-(docs/measure review does the check duties itself; `blind-check` runs only for a measure task with
-`blind_check: true`.) Each stage is a fresh agent (no parent conversation) in its own worktree,
+(every review does the check duties itself, red guard included on a full task; `blind-check` runs
+only for a measure task with `blind_check: true`.) Each stage is a fresh agent (no parent conversation) in its own worktree,
 removed when the stage ends; the `ralph-loop` Workflow (JavaScript) sequences
 them, so **this session's context does not grow with the grind**. The loop keeps no state: the
 ledger on `origin/main` plus marker comments on each task's PR are the whole state, and
@@ -111,14 +111,16 @@ every listed section's acceptance applies.
 - **`lane`** (required on every runnable code task; set `"ledgerVersion": 3`), plus a one-line
   `lane_reason`. You decide it; a `Lane:` line in the section wins. The lane sets the size, so
   don't also write `size` (the validator refuses `full` + `small` and `light` + `standard`):
-  - **`full`** (red → implement → check → review → merge): money, credits, billing or pricing;
+  - **`full`** (red → implement → review → merge): money, credits, billing or pricing;
     auth, sessions, tokens or permissions; anything that writes a live store or migrates data
-    (every migration is `full` and its own task; `light` + a migration is an error); time,
+    (a migration that moves or rewrites data is `full`; every migration is its own task); time,
     date or timezone logic; core decision logic or a TS↔SQL twin; a new shared source of
     truth; security; and whatever the addendum lists as never-light.
   - **`light`** (implement → review → merge, the old `size: "small"`): UI markup, copy, layout
     and styling; wiring an existing endpoint or component; removals; a11y attributes; guard
-    tests; CLI flags, scripts, env overrides; a route that only reads an existing table. Use it
+    tests; CLI flags, scripts, env overrides; a route that only reads an existing table; a
+    **schema-only migration** (adds or drops columns or indexes, rewrites no data: its
+    `lane_reason` must say `schema-only`, or the validator refuses light + a migration). Use it
     liberally: its review still reads every line, and the implement agent writes the tests.
   - **`human`**: every gate and decision (also `human_gate: true`).
   `docs` / `measure` tasks may omit the lane (they already skip red). The validator warns when a
@@ -145,7 +147,8 @@ every listed section's acceptance applies.
   gate), paid-API spend without an explicit cap, every decision, and everything the addendum adds.
   *Writing* gated code is fine; *applying* it is not. Err toward gating. If one task mixes the
   two, say so and suggest the split. A schema change + its migration is a normal `code` task, but
-  keep it on its own, in lane `full`; the addendum says what Ralph's merge does with a migration here.
+  keep it on its own: lane `light` with a `schema-only` lane_reason when it rewrites no data, else
+  `full`; the addendum says what Ralph's merge does with a migration here.
 - **`done_when`** on every open gate (required; the validator enforces it): the evidence that
   Matt's step has happened, so Ralph ticks the gate itself and **nobody ever ticks the ledger by
   hand**. A `Done when:` line in the section wins; otherwise derive it from what the gate does.

@@ -798,6 +798,13 @@ describe("lanes (1.3.0)", () => {
     expect(has(validateLedgerAuthorability(v3([lt("A", { lane: "full", title: "Add the plan column + migration" })])).errors, /adds a migration/)).toBe(false);
   });
 
+  it("light + a schema-only migration is allowed when the lane_reason says so (1.5.0)", () => {
+    const drop = { files: ["drizzle/0220_drop_col.sql"], lane_reason: "schema-only: drops one column, no data rewritten" };
+    expect(has(validateLedgerAuthorability(v3([lt("A", drop)])).errors, /adds a migration/)).toBe(false);
+    // the claim must be explicit: a reason that does not say schema-only still errors
+    expect(has(validateLedgerAuthorability(v3([lt("A", { ...drop, lane_reason: "small column drop" })])).errors, /adds a migration/)).toBe(true);
+  });
+
   it("warns when a light task's wording looks like full-lane territory", () => {
     const res = validateLedgerAuthorability(v3([lt("A", { title: "Show the credits balance" })]));
     expect(res.ok).toBe(true);

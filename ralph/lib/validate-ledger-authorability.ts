@@ -30,7 +30,10 @@
 //                  runnable code task in a ledgerVersion >= 3 ledger, `human`
 //                  on a non-gate (or a gate in another lane), `full` on a
 //                  non-code task, `full` + size:"small", `light` +
-//                  size:"standard", or `light` on a task that adds a migration.
+//                  size:"standard", or `light` on a task that adds a migration
+//                  without "schema-only" in its lane_reason (1.5.0: a migration
+//                  that only adds/drops columns or indexes and rewrites no data
+//                  may be light; anything that moves data stays full).
 //   warnings[] — ADVISORY. Heuristic / false-positive-prone (never blocks):
 //                · a task whose slice spans many lines (likely an and-joined
 //                  mega-task worth splitting),
@@ -69,13 +72,13 @@ export const VERIFY_MANUAL = "manual";
 export const VERIFY_GATE = "gate";
 
 // `kind` routes a task through the PR pipeline (docs/ralph/ralph-policy.md):
-//   code     — red tests → implement → check → review → merge. Proven by its
+//   code     — red tests → implement → review → merge. Proven by its
 //              red tests + the gate, so verify:"manual" is refused (split the
 //              unmeasurable part into a `measure` task). With size:"small":
 //              implement → review → merge (no red, no check stage).
 //   docs     — implement → review → merge (review does the check duties). Proven by an artifact check
 //              command (or "manual"); verify:"gate" proves nothing about prose.
-//   measure  — implement (run the measurement, record the numbers) → check →
+//   measure  — implement (run the measurement, record the numbers) →
 //              review; a "manual" one parks for Matt instead of merging.
 //   decision — always a human's: must be human_gate.
 export const TASK_KINDS = ["code", "docs", "measure", "decision"] as const;
@@ -331,7 +334,7 @@ export function validateLedgerAuthorability(
     if (lane === undefined || lane === null) {
       if (lanesRequired && runnable && kind === "code") {
         errors.push(
-          `${label} has no "lane" — triage it: "full" (red → implement → check → review: money, auth, data writes, migrations, time zones, core decision logic, security) or "light" (implement → review: UI markup, copy, layout, wiring, removals, a11y, guard tests).`,
+          `${label} has no "lane" — triage it: "full" (red → implement → review: money, auth, data writes, data-moving migrations, time zones, core decision logic, security) or "light" (implement → review: UI markup, copy, layout, wiring, removals, a11y, guard tests, schema-only migrations).`,
         );
       }
     } else if (typeof lane !== "string" || !(LANES as readonly string[]).includes(lane)) {
@@ -348,9 +351,9 @@ export function validateLedgerAuthorability(
         errors.push(`${label} has lane:"full" and size:"small" — they contradict; drop size (the lane decides it).`);
       } else if (lane === "light" && obj.size === "standard") {
         errors.push(`${label} has lane:"light" and size:"standard" — they contradict; drop size (the lane decides it).`);
-      } else if (lane === "light" && addsMigration(obj)) {
+      } else if (lane === "light" && addsMigration(obj) && !SCHEMA_ONLY.test(String(obj.lane_reason ?? ""))) {
         errors.push(
-          `${label} is lane:"light" but adds a migration — a migration always takes the full lane (independent red tests) and stays its own task.`,
+          `${label} is lane:"light" but adds a migration — a migration that only adds or drops columns/indexes and rewrites no data may be light: say "schema-only" in its lane_reason. One that moves or rewrites data takes the full lane. Either way it stays its own task.`,
         );
       } else if (lane === "light" && runnable && FULL_LANE_HINT.test(searchText)) {
         warnings.push(
@@ -559,6 +562,9 @@ const MEGA_TASK_LINE_SPAN = 300;
 // Wording that usually means the full lane. A warning, never an error.
 const FULL_LANE_HINT =
   /\b(credits?|billing|payments?|stripe|refunds?|invoices?|pric(e|es|ing)|money|auth\w*|sessions?|passwords?|permissions?|tokens?|migrations?|backfill|time ?zones?|timezone|tz|security|encrypt\w*|secrets?)\b/i;
+
+/** A light task's lane_reason must say this for it to carry a migration (1.5.0). */
+const SCHEMA_ONLY = /\bschema-only\b/i;
 
 /** A task that adds a migration: a migrations/drizzle/.sql path in `files`, or "migration" in its title. */
 function addsMigration(t: AuthorabilityTaskLike): boolean {

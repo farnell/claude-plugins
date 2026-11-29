@@ -24,10 +24,15 @@
 //                                               a human un-parks it (clears the
 //                                               block + the failure counters)
 //
-// Stages per kind: code = red -> implement -> check -> review -> merge. docs /
+// Stages per kind: code = red -> implement -> review -> merge. docs /
 // measure = implement -> [blind-check] -> review -> merge: their review does the
 // check stage's duties too (2026-10-12: on a docs/measure task the check only
 // re-confirmed what review re-checked, at a full agent's cost).
+// (1.5.0, 2026-11-30) A full code task runs red -> implement -> review -> merge: its
+// review does the check duties, red guard included. The separate check stage only
+// re-ran what review re-ran (measured: a 25-line column drop spent ~10 of its 24
+// minutes there), so it went the way of the docs/measure one. A `check` marker
+// still parses: an in-flight PR's old one, and the merge stage's `stage=merge` fail.
 // A code task with `size: "small"` (2026-11-02) runs implement -> review -> merge:
 // implement writes the tests with the code, and review does the check duties. A
 // fresh agent costs ~40k tokens of fixed context before it does anything, so a
@@ -48,7 +53,7 @@ import { isClosed, resolveHost } from "./ledger-status.ts";
 export const MAX_CHECK_FAILURES = 3;
 export const MAX_REVIEW_CHANGES = 3;
 
-export type Stage = "red" | "implement" | "check" | "blind-check" | "review" | "merge";
+export type Stage = "red" | "implement" | "blind-check" | "review" | "merge";
 
 export interface LedgerTask {
   id: string;
@@ -74,14 +79,14 @@ export interface LedgerTask {
 /** Pipeline size of a code task. "small" = implement -> review -> merge. */
 export const SIZES = ["small", "standard"] as const;
 
-/** True when a task runs the lean code route: no red stage, no check stage. */
+/** True when a task runs the lean code route: no red stage. */
 export function isSmallCode(kind: string, size: string | undefined): boolean {
   return kind === "code" && size === "small";
 }
 
 /**
  * The lanes /ralph triages every task into at derivation (1.3.0, "the manager"):
- *   full  — the standard code pipeline: red → implement → check → review → merge;
+ *   full  — the standard code pipeline: red → implement → review → merge;
  *   light — implement → review → merge: the same route as size "small";
  *   human — a gate or decision: Matt's step, never run.
  * The lane maps onto the existing machinery: it decides the size, and the
@@ -233,8 +238,8 @@ function lastEventOf(last: Marker | undefined, hasRed: boolean, markers: Marker[
 }
 
 /**
- * `full` = the standard code route (red + check stages). Small code tasks and
- * docs/measure tasks have neither: review verifies the pushed head itself.
+ * `full` = the standard code route (with a red stage). No route has a separate
+ * check stage any more: review verifies the pushed head itself (1.5.0).
  */
 function stageAfter(last: Marker | undefined, full: boolean, manual: boolean, blindCheck: boolean): Stage | "awaiting-human" {
   if (!last) return full ? "red" : "implement";
@@ -242,7 +247,6 @@ function stageAfter(last: Marker | undefined, full: boolean, manual: boolean, bl
     case "red":
       return "implement";
     case "implemented":
-      if (full) return "check";
       return blindCheck ? "blind-check" : "review";
     case "check":
       // A merge-stage `check result=fail` reaches a small task too: back to implement.

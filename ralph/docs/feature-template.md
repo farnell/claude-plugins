@@ -13,8 +13,9 @@
       and a `Verify:` line — a concrete command, or `gate` (the typecheck + its
       red tests; code only), or `manual` (Matt reads + merges the PR; never for code);
     • Ralph triages each code task itself: lane `full` (red tests first) for
-      money/auth/data/migrations/time zones/security, `light` (no red, no check
-      stage) for UI, copy, wiring and removals; add `Lane: full|light` to override;
+      money/auth/data/data-moving migrations/time zones/security, `light` (no red
+      stage) for UI, copy, wiring, removals and schema-only migrations; add
+      `Lane: full|light` to override;
     • keep each section small; Ralph BATCHES related code sections (same area,
       same files, a dep chain) into one PR of up to ~5 sections. Say "keep
       separate: <reason>" on a section that must be its own PR (a migration
