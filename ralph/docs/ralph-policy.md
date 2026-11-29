@@ -12,14 +12,14 @@ One policy for every roadmap Ralph grinds. Each task becomes **one PR** that mov
 fresh-context stages, each a separate agent in its own worktree:
 
 ```
-code, lane full:   red → implement → check → review → merge
+code, lane full:   red → implement → review → merge
 code, lane light:        implement → review → merge                   (= size:"small", since 2026-11-02)
 docs / measure:          implement → [blind-check] → review → merge   (verify:"manual" → parks for Matt)
 lane human (gate): never run — Matt does it; ticked from its done_when evidence (below)
 ```
 
-**docs/measure have no separate check stage** (since 2026-10-12): their review does the check
-duties itself (§review). On the first real run the check stage only re-confirmed what review then
+**No task has a separate check stage** (docs/measure since 2026-10-12, full code since 1.5.0,
+2026-11-30): review does the check duties itself (§review), red guard included. On the first real run the check stage only re-confirmed what review then
 re-checked, at a full agent's cost. **`blind-check`** runs only for a `measure` task whose ledger
 entry says `blind_check: true` (§blind-check).
 
@@ -32,7 +32,7 @@ reaches the Sonnet merge agent (§merge), and that agent is told what the script
 `busy` gate wrapper (another heavy job on this machine) skips the task for the run instead of
 failing it.
 
-**Light code tasks** (`lane: "light"`, or the older `size: "small"`) have no red and no check stage: implement
+**Light code tasks** (`lane: "light"`, or the older `size: "small"`) have no red stage: implement
 writes the tests with the code, and review does the check duties (§review). A fresh stage agent
 starts with ~40k tokens of fixed context, so these two stages were most of a small task's cost.
 
@@ -310,7 +310,7 @@ Reuse the existing branch and PR; open nothing new.
    open the draft PR at the end as in red step 4. You write the acceptance tests yourself, to red
    step 2's rules (expected values from outside the code, through an entry point, no mocked
    internals), in the same PR, and list them with the **Seams** in the PR body. If the work turns
-   out to belong in the full lane (a migration, money / auth / data-write / time-zone logic, core
+   out to belong in the full lane (a migration that moves or rewrites data, money / auth / data-write / time-zone logic, core
    decision logic, security), stop and post the blocked comment (`--reason too-big`, "this task
    needs the full lane; set its lane to full in the ledger and reply retry"). Size alone is not a
    reason: a light task may batch several sections. Don't carry on unreviewed.
@@ -328,10 +328,13 @@ Reuse the existing branch and PR; open nothing new.
 7. Push, then comment: the tests run and how many passed, any new test files, and any open
    decisions you took, then `<!-- ralph:implemented sha=<git rev-parse HEAD> -->`.
 
-## check — verify the pushed head, trusting nothing reported (code tasks only)
+## check — the duties review runs first (no longer a stage of its own)
 
-docs/measure tasks and small code tasks skip this stage; their review runs steps 1–5 below itself
-(a small code task has no red guard to run: step 4 is TYPECHECK + the PR's tests + `verify`).
+Since 1.5.0 no task has a check stage: review runs steps 1–5 below on the pushed head before it
+reviews (§review). A light task has no red guard to run: step 4 is TYPECHECK + the PR's tests +
+`verify`. Step 6 is the old stage's marker; review records the evidence in its own comment
+instead. (A `ralph:check` marker still means something: the merge stage posts
+`result=fail stage=merge` on a red merge gate, and an in-flight PR may carry an old one.)
 
 1. Detach at `origin/<branch>`. Its head must equal the `sha=` on the latest `ralph:implemented`
    marker, **or** that sha must be an ancestor of the head with every later commit a merge of
@@ -388,10 +391,15 @@ reviewing, run check steps 1–5 yourself (pushed head equals the `sha=` on the 
 `manual`, confirm the PR records what the slice says — and confirm exactly this task's ledger
 tick). Any failure there is a blocking finding (`verdict=changes`).
 
-**Light code tasks: do the check duties first, too.** No red and no check stage ran, so run
+**Full code tasks: do the check duties first.** There is no check stage, so run check steps 1–5
+yourself, **including the red guard** (step 4: the exact git commands in your stage prompt). Put
+the evidence in your review comment. A check failure is a blocking finding
+(`verdict=changes`), except a weakened or bad red test, which is `redo-red` (below).
+
+**Light code tasks: do the check duties first, too.** No red stage ran, so run
 check steps 1–5 yourself (step 4 = TYPECHECK + the PR's tests + `verify`; there is no red guard).
 Then review the implementer's tests as strictly as you would red's (red step 2): they are the
-task's only acceptance tests. Also confirm the task still fits the light lane (no migration, no
+task's only acceptance tests. Also confirm the task still fits the light lane (no migration that moves or rewrites data, no
 money / auth / data-write / time-zone / core decision logic, nothing security-sensitive); if it
 doesn't, that is blocking: say the ledger task needs `lane: "full"`. A light task's review
 never returns `redo-red` (there is no red stage); a bad test is an ordinary `changes` finding.

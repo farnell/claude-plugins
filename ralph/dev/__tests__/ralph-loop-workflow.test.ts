@@ -130,7 +130,7 @@ describe("ralph-loop workflow plumbing (2026-10-12 lessons)", () => {
   });
 
   it("when the loop stops right after a stage (stuck), the report step removes that worktree", async () => {
-    const { calls, result } = await runWorkflow([{ stage: "red" }, { stage: "implement" }, { stage: "check" }], { stageExtra: { outcome: "failed" } });
+    const { calls, result } = await runWorkflow([{ stage: "red" }, { stage: "implement" }, { stage: "review" }], { stageExtra: { outcome: "failed" } });
     expect(result.status).toBe("stuck");
     expect(calls.find((c) => c.opts.label === "ralph:cleanup")?.prompt).toMatch(/worktrees\.ts" remove "\/repo\/\.claude\/worktrees\/wf_x-/);
   });
@@ -183,26 +183,28 @@ describe("ralph-loop workflow plumbing (2026-10-12 lessons)", () => {
     for (const red of reds) expect(red.prompt).toMatch(/ralph:red sha=<sha> files=</);
   });
 
-  it("check gets red's baseline as exact git commands, not a search", async () => {
+  it("a full task's review gets red's baseline as exact git commands, not a search (1.5.0)", async () => {
     const { calls } = await runWorkflow([
-      { stage: "check", redSha: "r2", prevRedSha: "r1", redFiles: ["a.test.ts", "b.test.ts"] },
+      { stage: "review", redSha: "r2", prevRedSha: "r1", redFiles: ["a.test.ts", "b.test.ts"] },
     ]);
     const check = calls.find((c) => c.opts.isolation === "worktree")!;
+    expect(check.prompt).toMatch(/NO separate check stage/);
+    expect(check.prompt).toMatch(/redo-red/);
     expect(check.prompt).toContain("git merge-base --is-ancestor r2 HEAD");
     expect(check.prompt).toContain("git diff r2..HEAD -- a.test.ts b.test.ts");
     expect(check.prompt).toContain("git diff r1..r2 -- a.test.ts b.test.ts");
     expect(check.prompt).not.toMatch(/--grep/);
   });
 
-  it("check without a redo gets no redo-scope diff", async () => {
-    const { calls } = await runWorkflow([{ stage: "check", redSha: "r1", redFiles: ["a.test.ts"] }]);
+  it("a review without a redo gets no redo-scope diff", async () => {
+    const { calls } = await runWorkflow([{ stage: "review", redSha: "r1", redFiles: ["a.test.ts"] }]);
     const check = calls.find((c) => c.opts.isolation === "worktree")!;
     expect(check.prompt).toContain("git diff r1..HEAD -- a.test.ts");
     expect(check.prompt).not.toMatch(/redo stayed in scope/);
   });
 
   it("an older PR whose red marker has no sha falls back to the branch's first non-merge commit", async () => {
-    const { calls } = await runWorkflow([{ stage: "check" }]);
+    const { calls } = await runWorkflow([{ stage: "review" }]);
     const check = calls.find((c) => c.opts.isolation === "worktree")!;
     expect(check.prompt).toContain("git log --format=%H --no-merges --reverse origin/main..HEAD");
   });
@@ -371,7 +373,7 @@ describe("ralph-loop workflow plumbing (2026-10-12 lessons)", () => {
     });
 
     it("the relay agents run on Haiku (1.3.0: the cheapest model; no runtime shell hook exists)", async () => {
-      const { calls } = await runWorkflow([{ stage: "red" }, { stage: "implement" }, { stage: "check" }], { stageExtra: { outcome: "failed" } });
+      const { calls } = await runWorkflow([{ stage: "red" }, { stage: "implement" }, { stage: "review" }], { stageExtra: { outcome: "failed" } });
       const helpers = calls.filter((c) => c.opts.isolation !== "worktree");
       expect(new Set(helpers.map((c) => (c.opts.label ?? "").replace(/:\d+.*$/, "")))).toEqual(new Set(["ralph:preflight", "ralph:gates", "ralph:plan", "ralph:cleanup"]));
       for (const c of helpers) expect(c.opts.model, c.opts.label).toBe("haiku");

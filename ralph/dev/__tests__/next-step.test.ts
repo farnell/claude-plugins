@@ -170,9 +170,10 @@ describe("resolveTask — stage from the marker log", () => {
     expect(stageOf(task(), pr([]))).toBe("red");
   });
 
-  it("red → implement → check → review → merge", () => {
+  it("red → implement → review → merge (1.5.0: no check stage)", () => {
     expect(stageOf(task(), pr([m("red")]))).toBe("implement");
-    expect(stageOf(task(), pr([m("red"), m("implemented", { sha: "a" })]))).toBe("check");
+    expect(stageOf(task(), pr([m("red"), m("implemented", { sha: "a" })]))).toBe("review");
+    // an in-flight PR's old check marker still leads on to review
     expect(
       stageOf(task(), pr([m("red"), m("implemented"), m("check", { result: "pass" })])),
     ).toBe("review");
@@ -270,7 +271,7 @@ describe("resolveTask — stage from the marker log", () => {
       pr([m("red", { sha: "r1", files: "a.test.ts,b.test.ts" }), m("implemented", { sha: "i1" })]),
       done,
     );
-    expect(r).toMatchObject({ action: "run", stage: "check", redSha: "r1", prevRedSha: "", redFiles: ["a.test.ts", "b.test.ts"] });
+    expect(r).toMatchObject({ action: "run", stage: "review", redSha: "r1", prevRedSha: "", redFiles: ["a.test.ts", "b.test.ts"] });
   });
 
   it("after a redo: baseline = the redo's commit, previous = the original, files = the union", () => {
@@ -467,7 +468,7 @@ describe("nextStep", () => {
       [pr([m("red", { sha: "r1", files: "a.test.ts" }), m("implemented", { sha: "i1" })], { headRefName: "ralph/feat/T1" })],
       new Set(),
     );
-    expect(got.next).toMatchObject({ stage: "check", redSha: "r1", prevRedSha: "", redFiles: ["a.test.ts"] });
+    expect(got.next).toMatchObject({ stage: "review", redSha: "r1", prevRedSha: "", redFiles: ["a.test.ts"] });
   });
 
   it("relays the task's per-task model, or empty", () => {
@@ -488,9 +489,9 @@ describe("docs/measure: check folded into review (lesson 5)", () => {
     expect(r).toMatchObject({ action: "run", stage: "review" });
   });
 
-  it("a code task still gets its check stage", () => {
+  it("a full code task has no check stage either (1.5.0): its review does the duties", () => {
     const r = resolveTask(task({ kind: "code" }), pr([m("red"), m("implemented", { sha: "a" })]), done);
-    expect(r).toMatchObject({ action: "run", stage: "check" });
+    expect(r).toMatchObject({ action: "run", stage: "review" });
   });
 
   it("an approved docs task with a command verify merges straight after review", () => {

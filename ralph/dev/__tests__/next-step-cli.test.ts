@@ -47,7 +47,7 @@ describe("loadAndDecide", () => {
       ],
     });
     expect(loadAndDecide("l.json", new Set(), exec)).toMatchObject({
-      next: { taskId: "B", stage: "check", prNumber: 5, markerCount: 2 },
+      next: { taskId: "B", stage: "review", prNumber: 5, markerCount: 2 },
     });
   });
 

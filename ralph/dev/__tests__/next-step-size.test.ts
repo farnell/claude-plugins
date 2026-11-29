@@ -48,7 +48,7 @@ describe("size: small code tasks", () => {
   it("standard (or absent) size keeps the full code route", () => {
     expect(run(task({ size: "standard" }))).toMatchObject({ stage: "red" });
     expect(run(task())).toMatchObject({ stage: "red" });
-    expect(run(task(), pr([m("red", { sha: "r", files: "a.test.ts" }), m("implemented", { sha: "a" })]))).toMatchObject({ stage: "check" });
+    expect(run(task(), pr([m("red", { sha: "r", files: "a.test.ts" }), m("implemented", { sha: "a" })]))).toMatchObject({ stage: "review", redSha: "r" });
     expect(run(task(), pr([m("red", { sha: "r", files: "a.test.ts" }), m("review", { verdict: "redo-red" })]))).toMatchObject({ stage: "red" });
   });
   it("size is ignored on a docs task (the validator refuses it; the route stays docs)", () => {

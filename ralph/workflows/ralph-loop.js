@@ -1,7 +1,7 @@
 export const meta = {
   name: 'ralph-loop',
   description:
-    'Ralph PR pipeline: grind a feature ledger task by task — red tests, implement, check, Opus review, merge — each stage a fresh agent in its own worktree. All state lives on GitHub + origin/main, so a killed run or a fresh session resumes in place.',
+    'Ralph PR pipeline: grind a feature ledger task by task — red tests, implement, Opus review, merge — each stage a fresh agent in its own worktree. All state lives on GitHub + origin/main, so a killed run or a fresh session resumes in place.',
   phases: [
     { title: 'Preflight', model: 'haiku' },
     { title: 'Gates', model: 'haiku' },
@@ -34,7 +34,9 @@ export const meta = {
 //   · helper commands keep stdout AND stderr, so a failure is never a mystery;
 //   · docs/measure tasks have no separate check stage (review does it), and a
 //     measure task with blind_check gets an independent blind-check stage;
-//   · (2026-11-02) a code task with size:"small" (1.3.0: lane "light") skips red and check too; the
+//   · (1.5.0, 2026-11-30) no task has a separate check stage: a full code task's
+//     review runs the check duties itself, red guard included;
+//   · (2026-11-02) a code task with size:"small" (1.3.0: lane "light") skips red too; the
 //     merge stage is SCRIPTED (lib/merge.ts, relayed by a helper agent) and the
 //     Sonnet merge agent runs only when the script hands back a conflict, a red
 //     gate, a refused guard or an error.
@@ -212,7 +214,7 @@ const SCRIPTED_MERGE_SCHEMA = {
   required: ['ok', 'error', 'status', 'sha', 'migrationAdded', 'typecheckFailed', 'ciFailed', 'failedFiles', 'guardReasons', 'message', 'detail', 'afterMigration', 'worktreePath'],
 }
 
-const STAGE_MODEL = { red: 'opus', check: 'sonnet', 'blind-check': 'opus', review: 'opus', merge: 'sonnet' }
+const STAGE_MODEL = { red: 'opus', 'blind-check': 'opus', review: 'opus', merge: 'sonnet' }
 const ALLOWED_MODELS = new Set(['opus', 'sonnet', 'haiku', 'fable'])
 function modelFor(n) {
   if (n.stage === 'implement') return ALLOWED_MODELS.has(n.model) ? n.model : MODEL
@@ -299,7 +301,8 @@ function preflightPrompt() {
   ].join('\n')
 }
 
-// Check step 4 as exact commands, built from the red markers (next-step.ts redFactsOf).
+// The red guard (policy §check step 4) as exact commands, built from the red markers
+// (next-step.ts redFactsOf). A full task's review runs them (1.5.0).
 function redGuardLines(n) {
   if (!n.redSha) {
     // TEMPORARY: PRs whose red marker predates `sha=`/`files=` (all were approved and had no
@@ -320,8 +323,6 @@ const isSmall = (n) => n.kind === 'code' && n.size === 'small'
 
 function stageInstruction(n, scripted) {
   const docsLike = n.kind !== 'code'
-  // No separate check stage: docs/measure, and small code tasks.
-  const noCheck = docsLike || isSmall(n)
   switch (n.stage) {
     case 'red':
       if (n.lastEvent === 'review-redo-red') return 'This is a red REDO (policy §red, "Redo"): review found bad red tests. Detach at origin/<branch>, rewrite ONLY the red tests the latest `ralph:review` comment names, as it says, commit `⛔ do-not-merge: red (redo)`, push, then post the changed tests with pass/fail for each, and `<!-- ralph:red sha=<sha> files=<comma-separated test files you changed> -->` (sha = your pushed commit).'
@@ -333,15 +334,13 @@ function stageInstruction(n, scripted) {
       if (n.lastEvent === 'blind-check-fail') return 'The independent blind check DISAGREED: read the latest `ralph:blind-check` comment, re-examine the disputed items (do not just adopt either side), record the resolution, then post `<!-- ralph:implemented sha=<sha> -->`.'
       if (isSmall(n)) return 'This is a LIGHT (small) code task (policy §implement, "Light code tasks"): there is no red stage, so write the acceptance tests yourself, with the code, in this PR. Detach at origin/main, implement, tick the ledger in this PR, push, open the DRAFT PR, post `<!-- ralph:implemented sha=<sha> -->`.'
       return 'Implement the task, tick the ledger in this PR, push, post `<!-- ralph:implemented sha=<sha> -->`.'
-    case 'check':
-      return 'Re-verify the PUSHED head from scratch and post `<!-- ralph:check result=pass|fail -->` with the evidence.' + (noCheck ? '' : '\n' + redGuardLines(n))
     case 'blind-check':
       return 'Do the task\'s independent BLIND check (policy §blind-check): you have never seen the grades. Re-judge the sample from its inputs ALONE, write your verdicts to a file and commit it BEFORE you open the implement stage\'s grades, then compare, push, and post `<!-- ralph:blind-check result=pass|fail -->` with the agreement numbers.'
     case 'review':
       if (isSmall(n)) return 'Review the PR against the task, its issue and CLAUDE.md. This is a LIGHT (small) code task with NO red and NO check stage: first do the check duties yourself (policy §review, "Light code tasks": TYPECHECK + the PR\'s tests on the pushed head, the ledger tick, and that the tests really prove the slice), and confirm it still fits the light lane; then post `<!-- ralph:review verdict=approve|changes -->` with findings.'
-      return noCheck
+      return docsLike
         ? 'Review the PR against the task, its issue and CLAUDE.md. This task has NO separate check stage: first do the check duties yourself (policy §review, "docs/measure"), then post `<!-- ralph:review verdict=approve|changes -->` with findings.'
-        : 'Review the PR against the task, its issue and CLAUDE.md; post `<!-- ralph:review verdict=approve|changes|redo-red -->` with findings. Use redo-red when a RED test is bad (policy §review): implement may not change red\'s assertions, so red rewrites it.'
+        : 'Review the PR against the task, its issue and CLAUDE.md. There is NO separate check stage: first do the check duties yourself on the PUSHED head (policy §review, "Full code tasks": policy §check steps 1–5, including the red guard below); any failure there is blocking. Then post `<!-- ralph:review verdict=approve|changes|redo-red -->` with findings. Use redo-red when a RED test is bad (policy §review): implement may not change red\'s assertions, so red rewrites it.\n' + redGuardLines(n)
     case 'merge':
       if (scripted) return scriptedHandoff(scripted) + '\n' + mergeInstruction()
       return mergeInstruction()
